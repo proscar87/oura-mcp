@@ -26,6 +26,7 @@ import datetime
 import email.utils
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -451,6 +452,10 @@ def _shift_days(date: str, days: int) -> str:
     collection name: it has to blow up BEFORE the request, not turn into a
     response somebody has to interpret.
     """
+    # Trimming compares these prefixes lexically. ISO week and compact dates
+    # also parse on Python 3.11+, but do not sort like Oura's calendar dates.
+    if not re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+        raise OuraError("Expected a date in YYYY-MM-DD format.")
     try:
         return (datetime.date.fromisoformat(date[:10])
                 + datetime.timedelta(days=days)).isoformat()
@@ -818,6 +823,8 @@ def fetch(collection: str, start: str | None = None, end: str | None = None,
             # This package's own thesis, committed by this package: the answer
             # looked right and was not. A date means the whole day, which is
             # what anyone typing one means.
+            _shift_days(start, 0)
+            _shift_days(end, 0)
             params[f"start_{key}"] = _widen_start(start)
             params[f"end_{key}"] = _widen_end(end)
 

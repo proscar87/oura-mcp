@@ -166,9 +166,9 @@ describe("date range", () => {
     expect(dayOf("not an object")).toBeNull();
   });
 
-  it("shiftDays returns its input untouched when it does not parse", () => {
+  it("shiftDays rejects unparseable dates", () => {
     expect(shiftDays("2026-08-10", 2)).toBe("2026-08-12");
-    expect(shiftDays("ayer", 2)).toBe("ayer");
+    expect(() => shiftDays("ayer", 2)).toThrow(OuraError);
   });
 });
 
@@ -1082,4 +1082,13 @@ it("resumes pagination on the partial heartrate day", async () => {
   const rest = await fetchAll("heartrate", { start, end });
   const complete = (first["data"] as typeof rows).filter(r => dayOf(r)! < start);
   expect([...complete, ...rest["data"] as typeof rows]).toEqual(rows);
+});
+
+it.each(["20260101", "2026-W01-4"])("rejects noncanonical date %s before fetching", async date => {
+  const urls: string[] = [];
+  fakeOura([[{ day: "2026-01-01" }]], urls);
+  for (const collection of ["daily_sleep", "heartrate"]) {
+    await expect(fetchAll(collection, { start: date, end: date })).rejects.toThrow(/YYYY-MM-DD/);
+  }
+  expect(urls).toEqual([]);
 });

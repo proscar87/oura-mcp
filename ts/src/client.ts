@@ -264,7 +264,7 @@ export function widenEnd(value: string): string {
 
 export function shiftDays(fecha: string, dias: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha);
-  if (!m) return fecha;
+  if (!m) throw new OuraError("Expected a date in YYYY-MM-DD format.");
   const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
 
   // `Date.UTC` ROLLS OVER instead of failing, and that turned a typo into a
@@ -756,6 +756,8 @@ export async function fetchAll(collection: string, o: Options = {}): Promise<Row
       // no duration — Oura returned nothing, and the empty-reason blamed Oura
       // for a window this client had emptied itself. A date means the whole
       // day, which is what anyone typing one means.
+      shiftDays(start, 0);
+      shiftDays(end, 0);
       params.set("start_datetime", widenStart(start));
       params.set("end_datetime", widenEnd(end));
     }

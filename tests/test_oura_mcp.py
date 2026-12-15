@@ -1290,3 +1290,12 @@ def test_truncated_heartrate_resumes_on_the_partial_day(monkeypatch):
     _fake_oura([rows[2:]], monkeypatch)
     rest = client.fetch("heartrate", cursor, "2026-01-03")
     assert [r for r in first["data"] if client.day_of(r) < cursor] + rest["data"] == rows
+
+
+@pytest.mark.parametrize("date", ["20260101", "2026-W01-4"])
+@pytest.mark.parametrize("collection", ["daily_sleep", "heartrate"])
+def test_noncanonical_date_rejected_before_request(monkeypatch, date, collection):
+    calls = _fake_oura([[{"day": "2026-01-01"}]], monkeypatch)
+    with pytest.raises(OuraError, match="YYYY-MM-DD"):
+        client.fetch(collection, date, date)
+    assert not calls
