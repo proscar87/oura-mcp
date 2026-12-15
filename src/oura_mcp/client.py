@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import datetime
 import email.utils
+import http.client
 import json
 import os
 import re
@@ -389,6 +390,10 @@ def _request(url: str, token: Secret, retries: int = RETRIES_429,
             raise OuraError(f"Oura responded {e.code}{detail}") from None
         except urllib.error.URLError as e:
             raise OuraError(f"could not reach Oura: {e.reason}") from None
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise OuraError("Oura returned invalid JSON.") from None
+        except (OSError, http.client.HTTPException):
+            raise OuraError("Could not read the response from Oura. Try again.") from None
     raise OuraError("Oura did not respond")   # unreachable; the loop always exits
 
 

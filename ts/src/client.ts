@@ -420,7 +420,16 @@ export async function request(url: string, tok: Secret,
     } catch (e) {
       throw new OuraError(`could not reach Oura: ${(e as Error).message}`);
     }
-    if (r.ok) return (await r.json()) as Record<string, unknown>;
+    if (r.ok) {
+      try {
+        return (await r.json()) as Record<string, unknown>;
+      } catch (e) {
+        // JSON parser messages can include part of the response body.
+        throw new OuraError(e instanceof SyntaxError
+          ? "Oura returned invalid JSON."
+          : "Could not read the response from Oura. Try again.");
+      }
+    }
 
     if (r.status === 429 && intento < retries) {
       const pause = requestedWait(r.headers.get("Retry-After"), intento);

@@ -1092,3 +1092,17 @@ it.each(["20260101", "2026-W01-4"])("rejects noncanonical date %s before fetchin
   }
   expect(urls).toEqual([]);
 });
+
+it.each(["html", "timeout", "disconnect"])("wraps response body failures: %s", async failure => {
+  vi.stubGlobal("fetch", async () => {
+    if (failure === "html") return new Response("<html>proxy</html>");
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.error(failure === "timeout"
+          ? new DOMException("timed out", "TimeoutError") : new TypeError("terminated"));
+      },
+    }));
+  });
+  await expect(fetchAll("daily_sleep", { start: "2026-01-01", end: "2026-01-01" }))
+    .rejects.toThrow(OuraError);
+});
