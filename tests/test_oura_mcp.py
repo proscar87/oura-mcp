@@ -1277,3 +1277,16 @@ def test_a_403_names_the_subscription_before_the_scope(monkeypatch):
         client.fetch("workout", "2026-01-01", "2026-01-05")
     msg = str(e.value)
     assert msg.index("subscription") < msg.index("scope"), msg
+
+
+def test_truncated_heartrate_resumes_on_the_partial_day(monkeypatch):
+    rows = [{"timestamp": f"2026-01-0{day}T{hour:02}:00:00Z"}
+            for day in (1, 2, 3) for hour in (0, 12)]
+    _fake_oura([rows[:3], rows[3:]], monkeypatch)
+    first = client.fetch("heartrate", "2026-01-01", "2026-01-03", page_limit=1)
+    cursor = first["continue_from"]
+    assert cursor == "2026-01-02"
+    assert f"`start` set to {cursor}" in first["truncated"]
+    _fake_oura([rows[2:]], monkeypatch)
+    rest = client.fetch("heartrate", cursor, "2026-01-03")
+    assert [r for r in first["data"] if client.day_of(r) < cursor] + rest["data"] == rows

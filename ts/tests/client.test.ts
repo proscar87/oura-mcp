@@ -1068,3 +1068,18 @@ describe("oura_today", () => {
     delete process.env.OURA_SANDBOX;
   });
 });
+
+it("resumes pagination on the partial heartrate day", async () => {
+  const rows = [1, 2, 3].flatMap(day => ["00", "12"].map(hour =>
+    ({ timestamp: `2026-01-0${day}T${hour}:00:00Z` })));
+  fakeOura([rows.slice(0, 3), rows.slice(3)]);
+  const end = "2026-01-03";
+  const first = await fetchAll("heartrate", { start: "2026-01-01", end, pageLimit: 1 });
+  const start = first["continue_from"] as string;
+  expect(start).toBe("2026-01-02");
+  expect(first["truncated"]).toContain("`start` set to " + start);
+  fakeOura([rows.slice(2)]);
+  const rest = await fetchAll("heartrate", { start, end });
+  const complete = (first["data"] as typeof rows).filter(r => dayOf(r)! < start);
+  expect([...complete, ...rest["data"] as typeof rows]).toEqual(rows);
+});

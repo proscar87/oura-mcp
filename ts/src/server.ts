@@ -82,7 +82,8 @@ export const INSTRUCTIONS =
   "Read it before concluding anything, and say there is no data, not that it " +
   "didn't happen.\n\n" +
   "2. If `truncated` appears, data is MISSING: `continue_from` is the last day " +
-  "reached, and you ask again with `start` set to the day after. If " +
+  "reached. It may be incomplete. Set `start` to `continue_from` and " +
+  "replace that day's records with the new results. If " +
   "`pagination_cycle` " +
   "appears, Oura repeated itself and what you have may be incomplete. Neither " +
   "one gets ignored.\n\n" +

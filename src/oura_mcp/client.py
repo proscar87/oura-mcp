@@ -935,8 +935,8 @@ def fetch(collection: str, start: str | None = None, end: str | None = None,
             # A day is usable with the parameters that already exist.
             cursor = day_of(data[-1]) if data else None
             truncated = (f"stopped at {page_limit} pages and Oura was offering "
-                         f"more. The data reaches through {cursor}; ask again "
-                         f"with `start` set to the following day."
+                         f"more. {cursor} may be incomplete. Ask again with "
+                         f"`start` set to {cursor} and replace that day's records."
                          if cursor else
                          f"stopped at {page_limit} pages and Oura was offering "
                          f"more; narrow the range and ask again.")

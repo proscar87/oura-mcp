@@ -871,9 +871,9 @@ export async function fetchAll(collection: string, o: Options = {}): Promise<Row
       // A day is usable with the parameters that already exist.
       cursor = (data.length ? dayOf(data[data.length - 1]) : undefined) ?? undefined;
       truncated = cursor
-        ? `stopped at ${pageLimit} pages and Oura was offering more. The ` +
-          `data reaches through ${cursor}; ask again with \`start\` set to ` +
-          `the following day.`
+        ? `stopped at ${pageLimit} pages and Oura was offering more. ` +
+          `${cursor} may be incomplete. Ask again with \`start\` set to ` +
+          `${cursor} and replace that day's records.`
         : `stopped at ${pageLimit} pages and Oura was offering more; ` +
           `narrow the range and ask again.`;
       break;
