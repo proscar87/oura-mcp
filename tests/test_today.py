@@ -15,6 +15,8 @@ missing feature.
 """
 
 import datetime
+import http.client
+import io
 
 import pytest
 
@@ -134,3 +136,30 @@ def test_the_warnings_survive_the_wrapper(monkeypatch):
     _fake_oura([[{"day": AYER, "score": 71}]], monkeypatch)
     r = _tool()(days=7)
     assert "synthetic" in r["sleep"]
+
+
+@pytest.mark.parametrize("failure", [
+    TimeoutError(), ConnectionResetError(), http.client.IncompleteRead(b""),
+    b"<html>proxy</html>", b"\xff",
+])
+def test_readiness_read_failure_preserves_sleep(monkeypatch, failure):
+    sleep = {"day": AYER, "score": 71}
+    _fake_oura([[sleep]], monkeypatch)
+    original = client.urllib.request.urlopen
+
+    class BrokenResponse(io.BytesIO):
+        def read(self):
+            if isinstance(failure, bytes):
+                return failure
+            raise failure
+
+    def urlopen(req, timeout=None):
+        if "daily_readiness" in req.full_url:
+            return BrokenResponse()
+        return original(req, timeout)
+
+    monkeypatch.setattr(client.urllib.request, "urlopen", urlopen)
+    result = _tool()(days=7)
+    assert result["sleep"]["records"] == [sleep]
+    assert "error" in result["readiness"]
+    assert "proxy" not in result["readiness"]["error"]

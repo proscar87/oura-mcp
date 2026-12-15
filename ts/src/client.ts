@@ -264,7 +264,7 @@ export function widenEnd(value: string): string {
 
 export function shiftDays(fecha: string, dias: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha);
-  if (!m) return fecha;
+  if (!m) throw new OuraError("Expected a date in YYYY-MM-DD format.");
   const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
 
   // `Date.UTC` ROLLS OVER instead of failing, and that turned a typo into a
@@ -420,7 +420,16 @@ export async function request(url: string, tok: Secret,
     } catch (e) {
       throw new OuraError(`could not reach Oura: ${(e as Error).message}`);
     }
-    if (r.ok) return (await r.json()) as Record<string, unknown>;
+    if (r.ok) {
+      try {
+        return (await r.json()) as Record<string, unknown>;
+      } catch (e) {
+        // JSON parser messages can include part of the response body.
+        throw new OuraError(e instanceof SyntaxError
+          ? "Oura returned invalid JSON."
+          : "Could not read the response from Oura. Try again.");
+      }
+    }
 
     if (r.status === 429 && intento < retries) {
       const pause = requestedWait(r.headers.get("Retry-After"), intento);
@@ -756,6 +765,8 @@ export async function fetchAll(collection: string, o: Options = {}): Promise<Row
       // no duration — Oura returned nothing, and the empty-reason blamed Oura
       // for a window this client had emptied itself. A date means the whole
       // day, which is what anyone typing one means.
+      shiftDays(start, 0);
+      shiftDays(end, 0);
       params.set("start_datetime", widenStart(start));
       params.set("end_datetime", widenEnd(end));
     }
@@ -871,9 +882,9 @@ export async function fetchAll(collection: string, o: Options = {}): Promise<Row
       // A day is usable with the parameters that already exist.
       cursor = (data.length ? dayOf(data[data.length - 1]) : undefined) ?? undefined;
       truncated = cursor
-        ? `stopped at ${pageLimit} pages and Oura was offering more. The ` +
-          `data reaches through ${cursor}; ask again with \`start\` set to ` +
-          `the following day.`
+        ? `stopped at ${pageLimit} pages and Oura was offering more. ` +
+          `${cursor} may be incomplete. Ask again with \`start\` set to ` +
+          `${cursor} and replace that day's records.`
         : `stopped at ${pageLimit} pages and Oura was offering more; ` +
           `narrow the range and ask again.`;
       break;

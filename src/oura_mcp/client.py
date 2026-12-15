@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import datetime
 import email.utils
+import http.client
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -388,6 +390,10 @@ def _request(url: str, token: Secret, retries: int = RETRIES_429,
             raise OuraError(f"Oura responded {e.code}{detail}") from None
         except urllib.error.URLError as e:
             raise OuraError(f"could not reach Oura: {e.reason}") from None
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise OuraError("Oura returned invalid JSON.") from None
+        except (OSError, http.client.HTTPException):
+            raise OuraError("Could not read the response from Oura. Try again.") from None
     raise OuraError("Oura did not respond")   # unreachable; the loop always exits
 
 
@@ -451,6 +457,10 @@ def _shift_days(date: str, days: int) -> str:
     collection name: it has to blow up BEFORE the request, not turn into a
     response somebody has to interpret.
     """
+    # Trimming compares these prefixes lexically. ISO week and compact dates
+    # also parse on Python 3.11+, but do not sort like Oura's calendar dates.
+    if not re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+        raise OuraError("Expected a date in YYYY-MM-DD format.")
     try:
         return (datetime.date.fromisoformat(date[:10])
                 + datetime.timedelta(days=days)).isoformat()
@@ -818,6 +828,8 @@ def fetch(collection: str, start: str | None = None, end: str | None = None,
             # This package's own thesis, committed by this package: the answer
             # looked right and was not. A date means the whole day, which is
             # what anyone typing one means.
+            _shift_days(start, 0)
+            _shift_days(end, 0)
             params[f"start_{key}"] = _widen_start(start)
             params[f"end_{key}"] = _widen_end(end)
 
@@ -935,8 +947,8 @@ def fetch(collection: str, start: str | None = None, end: str | None = None,
             # A day is usable with the parameters that already exist.
             cursor = day_of(data[-1]) if data else None
             truncated = (f"stopped at {page_limit} pages and Oura was offering "
-                         f"more. The data reaches through {cursor}; ask again "
-                         f"with `start` set to the following day."
+                         f"more. {cursor} may be incomplete. Ask again with "
+                         f"`start` set to {cursor} and replace that day's records."
                          if cursor else
                          f"stopped at {page_limit} pages and Oura was offering "
                          f"more; narrow the range and ask again.")

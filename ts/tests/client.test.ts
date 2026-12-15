@@ -166,9 +166,9 @@ describe("date range", () => {
     expect(dayOf("not an object")).toBeNull();
   });
 
-  it("shiftDays returns its input untouched when it does not parse", () => {
+  it("shiftDays rejects unparseable dates", () => {
     expect(shiftDays("2026-08-10", 2)).toBe("2026-08-12");
-    expect(shiftDays("ayer", 2)).toBe("ayer");
+    expect(() => shiftDays("ayer", 2)).toThrow(OuraError);
   });
 });
 
@@ -1067,4 +1067,42 @@ describe("oura_today", () => {
     expect(sleep["synthetic"]).toBeDefined();
     delete process.env.OURA_SANDBOX;
   });
+});
+
+it("resumes pagination on the partial heartrate day", async () => {
+  const rows = [1, 2, 3].flatMap(day => ["00", "12"].map(hour =>
+    ({ timestamp: `2026-01-0${day}T${hour}:00:00Z` })));
+  fakeOura([rows.slice(0, 3), rows.slice(3)]);
+  const end = "2026-01-03";
+  const first = await fetchAll("heartrate", { start: "2026-01-01", end, pageLimit: 1 });
+  const start = first["continue_from"] as string;
+  expect(start).toBe("2026-01-02");
+  expect(first["truncated"]).toContain("`start` set to " + start);
+  fakeOura([rows.slice(2)]);
+  const rest = await fetchAll("heartrate", { start, end });
+  const complete = (first["data"] as typeof rows).filter(r => dayOf(r)! < start);
+  expect([...complete, ...rest["data"] as typeof rows]).toEqual(rows);
+});
+
+it.each(["20260101", "2026-W01-4"])("rejects noncanonical date %s before fetching", async date => {
+  const urls: string[] = [];
+  fakeOura([[{ day: "2026-01-01" }]], urls);
+  for (const collection of ["daily_sleep", "heartrate"]) {
+    await expect(fetchAll(collection, { start: date, end: date })).rejects.toThrow(/YYYY-MM-DD/);
+  }
+  expect(urls).toEqual([]);
+});
+
+it.each(["html", "timeout", "disconnect"])("wraps response body failures: %s", async failure => {
+  vi.stubGlobal("fetch", async () => {
+    if (failure === "html") return new Response("<html>proxy</html>");
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.error(failure === "timeout"
+          ? new DOMException("timed out", "TimeoutError") : new TypeError("terminated"));
+      },
+    }));
+  });
+  await expect(fetchAll("daily_sleep", { start: "2026-01-01", end: "2026-01-01" }))
+    .rejects.toThrow(OuraError);
 });
