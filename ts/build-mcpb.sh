@@ -6,6 +6,15 @@
 # deliberately: with them the bundle is 78 MB, without them it's 3.
 #
 #     ./build-mcpb.sh          -> ../oura-mcp.mcpb
+#
+# REPRODUCIBLE: the same commit builds the same bytes. The dependencies come
+# from package-lock.json (`npm ci`, not `npm install`), and the zip is written by
+# scripts/pack-mcpb.mjs with sorted entries and the commit's timestamp. CI
+# builds it twice and compares the two SHA-256s. Override the timestamp with
+# SOURCE_DATE_EPOCH; outside a git checkout it falls back to 1980-01-01.
+#
+# Needs `npm ci` in this directory first: the packer and its pinned
+# @anthropic-ai/mcpb are dev dependencies.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -25,20 +34,21 @@ mkdir -p "$STAGE/server"
 cp -r dist "$STAGE/server/dist"
 cp manifest.json icon.png "$STAGE/"
 
-# A package.json with dependencies only: `npm install --omit=dev` needs it, and
-# shipping the dev list would invite someone to install it.
-node -e '
-  const p = require("./package.json");
-  require("fs").writeFileSync(process.argv[1] + "/server/package.json",
-    JSON.stringify({ name: p.name, version: p.version, type: "module",
-                     dependencies: p.dependencies }, null, 2));
-' "$STAGE"
+# THE LOCKFILE, not a fresh resolve. This step used to be `npm install` against
+# a package.json with only `dependencies`, which resolves `^1.32.2` on the day
+# of the build: the bundle shipped whatever the registry served that morning,
+# not the versions CI had just tested, and two builds a week apart differed.
+# `npm ci` needs package.json and the lock to agree, so the full package.json
+# goes in for the install and the slim one replaces it afterwards.
+cp package.json package-lock.json "$STAGE/server/"
 
-echo "==> installing production dependencies"
+echo "==> installing production dependencies from package-lock.json"
 # NOT --silent: it swallows npm's error text, and this step already failed once
 # with a corrupted cache while printing nothing but the exit code. A build that
 # fails without saying why is the failure this whole repository is about.
-if ! (cd "$STAGE/server" && npm install --omit=dev --no-audit --no-fund \
+# --ignore-scripts: neither runtime dependency has an install script, and one
+# that appeared in a minor would run here, at build time, unreviewed.
+if ! (cd "$STAGE/server" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
         ${NPM_CACHE:+--cache "$NPM_CACHE"} >"$STAGE/npm.log" 2>&1); then
   echo "npm install failed:" >&2
   cat "$STAGE/npm.log" >&2
@@ -48,30 +58,48 @@ if ! (cd "$STAGE/server" && npm install --omit=dev --no-audit --no-fund \
   exit 1
 fi
 
+# A package.json with dependencies only: shipping the dev list would invite
+# someone to install it. The lock goes too — `mcpb pack` ignores it anyway.
+node -e '
+  const p = require("./package.json");
+  require("fs").writeFileSync(process.argv[1] + "/server/package.json",
+    JSON.stringify({ name: p.name, version: p.version, type: "module",
+                     dependencies: p.dependencies }, null, 2) + "\n");
+' "$STAGE"
+rm -f "$STAGE/server/package-lock.json"
+
 echo "==> packing"
-# THE PACKAGE IS SCOPED; the binary it installs is not. `npx mcpb` resolves only
-# where the tool is already installed — globally, or in a node_modules nearby.
-# Anywhere else npx asks the registry for a package literally named `mcpb`, gets
-# a 404, and the build of the artifact the README recommends first dies on a
-# machine that has done nothing wrong. It built here for three releases and
-# failed on the first machine that had not installed it by hand.
-#
-# PINNED EXACTLY, not to a major. `pack` decides the bytes every client
-# installs, and a minor is free to change which files go in — so `@2` promised
-# «a release never discovers a packer change» and did not deliver it. Bumping
-# this is one reviewable line, which is the point.
-#
-# NPM_CACHE reaches here too. This is the script's only registry download, and
-# the failure path above advertises `NPM_CACHE=$(mktemp -d)` as THE remedy for a
-# broken cache — advice that got you past `npm install` and then died ten lines
-# later against the same poisoned cache.
-npx ${NPM_CACHE:+--cache "$NPM_CACHE"} --yes @anthropic-ai/mcpb@2.1.2 \
-    pack "$STAGE" "$OUT"
+# THE PACKER IS PINNED EXACTLY, as a dev dependency (`@anthropic-ai/mcpb`
+# 2.1.2 in package.json), not fetched with `npx` at build time. It used to be
+# `npx mcpb pack`, which 404'd on every machine that had not installed the tool
+# by hand — the package is scoped, the binary is not — and then
+# `npx --yes @anthropic-ai/mcpb@2.1.2`, a registry download on every build. A
+# minor of the packer is free to change which files go in, so bumping it is one
+# reviewable line in package.json, and the lockfile pins what it pulls in.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+  SOURCE_DATE_EPOCH="$(git log -1 --format=%ct 2>/dev/null || echo 315532800)"
+fi
+export SOURCE_DATE_EPOCH
+node scripts/pack-mcpb.mjs "$STAGE" "$OUT"
+
+# THE OFFICIAL PACKER, as a cross-check. scripts/pack-mcpb.mjs exists only to
+# make the bytes reproducible; it must never disagree with `mcpb pack` about
+# WHICH files go in. Same staged directory, both lists, compared.
+CHECK="$(mktemp -d)"
+trap 'rm -rf "$STAGE" "$CHECK"' EXIT
+./node_modules/.bin/mcpb pack "$STAGE" "$CHECK/official.mcpb" >"$CHECK/pack.log" 2>&1 \
+  || { echo "mcpb pack rejected the staged bundle:" >&2; cat "$CHECK/pack.log" >&2; exit 1; }
+if ! diff <(unzip -Z1 "$CHECK/official.mcpb" | sort) <(unzip -Z1 "$OUT" | sort) >"$CHECK/diff"; then
+  echo "the reproducible packer and mcpb pack disagree on the file list:" >&2
+  cat "$CHECK/diff" >&2
+  exit 1
+fi
+echo "same file list as mcpb pack ($(unzip -Z1 "$OUT" | wc -l | tr -d ' ') files)"
 
 echo
 echo "==> verifying the packed bundle actually starts"
 VERIFY="$(mktemp -d)"
-trap 'rm -rf "$STAGE" "$VERIFY"' EXIT
+trap 'rm -rf "$STAGE" "$CHECK" "$VERIFY"' EXIT
 (cd "$VERIFY" && unzip -q "$OUT")
 # The handshake, not the source: the ugliest way an MCP server fails is by not
 # completing it, and no unit test catches that.

@@ -81,18 +81,21 @@
       "title": "Personal Access Token",
       "description": "Only if you already had one — Oura stopped issuing new ones in December 2025. Leave empty if you use OAuth2.",
       "sensitive": true,
+      "default": "",
       "required": false
     },
     "credentials_file": {
       "type": "string",
       "title": "OAuth2 credentials file",
       "description": "Path to the file written by `oura-mcp --authorize`. Leave empty to use the default location (~/.config/oura-mcp/credenciales.json).",
+      "default": "",
       "required": false
     },
     "client_id": {
       "type": "string",
       "title": "Oura application client ID",
       "description": "From cloud.ouraring.com/oauth/applications. Register the redirect http://localhost:9876/callback/ — the trailing slash is required. Needed once, so the extension can open the authorization page for you.",
+      "default": "",
       "required": false
     },
     "client_secret": {
@@ -100,6 +103,7 @@
       "title": "Oura application client secret",
       "description": "From the same page as the client ID.",
       "sensitive": true,
+      "default": "",
       "required": false
     }
   },

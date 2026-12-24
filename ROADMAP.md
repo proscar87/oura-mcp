@@ -365,7 +365,7 @@ variables, and a plugin silently falling back to the sandbox would show syntheti
 data as if it were yours. The server's own "no credentials" message already
 offers the three paths.
 
-### 3. MCPB — the one-click `.mcpb`
+### 3. MCPB — the one-click `.mcpb` · **done; host-level checks added 23 December 2026**
 
 An `.mcpb` is a zip with the server and a `manifest.json`; it installs with a
 double click in Claude Desktop, no terminal and no JSON. `user_config` with
@@ -442,6 +442,11 @@ Enterprise organization required.**
 - [x] 512×512 PNG icon (`ts/icon.png`, in the bundle)
 - [x] Installation and usage documentation (README, in four languages)
 - [x] Examples exercising each tool — README «Examples», run on the sandbox, 8 October
+- [x] Manifest checked against the strict MCPB schema and launched the way the
+      host launches it; reproducible bundle, checked in CI — 23 December 2026
+      (see the last section). Found an empty-config bug on the way.
+- [ ] Install the built `.mcpb` in a real Claude Desktop with sample data off —
+      the one check nothing here can run
 
 ### Door B — Remote connector · **closed for now**
 
@@ -2843,3 +2848,62 @@ urgency. The code is ahead; nobody is using it, its author included.
    along with the icon, which `files: ["dist"]` would have left out.
 4. Cursor and VS Code install links — after the package exists on npm.
 5. A Deploy button for `ts/worker`, once a real deployment has worked once.
+
+---
+
+## The `.mcpb`, checked the way the host reads it — 23 December 2026
+
+v0.4 §3 and Door A were ticked, and the bundle had been built and started on
+every push since September. What was never checked is what Claude Desktop does
+*between* the manifest and the process: which command it builds, with which
+environment. `@anthropic-ai/mcpb` is the package whose README says Claude for
+macOS and Windows uses its code for exactly that, so it is now a dev
+dependency, pinned to 2.1.2, and the tests call its functions instead of
+re-reading the spec
+([MANIFEST.md](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md),
+current version 0.3; this manifest stays on 0.2, which the packer still
+validates strictly).
+
+**The first run found a bug.** An optional `user_config` field with no value
+and no `default` is not substituted: the host passes the literal text
+`${user_config.personal_token}` as `OURA_PAT` — reported upstream as
+[mcpb#250](https://github.com/modelcontextprotocol/mcpb/issues/250), still
+open. Four of the five fields were like that. With sample data on, nothing
+shows. Turn sample data off to connect a real account by OAuth, and the server
+finds a non-empty `OURA_PAT`, sends the placeholder to Oura as a bearer token,
+gets a 401, and never reaches OAuth. `oura_check` would have called it
+«personal token (OURA_PAT)». The fix is the workaround the issue gives:
+`"default": ""` on each optional string. The test fails on the old manifest.
+
+**The second: the bundle did not ship the versions CI tested.** The build ran
+`npm install --omit=dev` against a package.json with no lockfile, so it
+resolved `^1.32.2` on the day. Measured today: the old script puts
+`@modelcontextprotocol/sdk` **1.32.3** in the bundle, while every test ran
+against **1.32.2** from the lock. It now runs `npm ci --omit=dev
+--ignore-scripts` from `package-lock.json`.
+
+**And the bundle is byte-reproducible.** `mcpb pack` stamps every zip entry
+with the current time, so no two builds matched. `ts/scripts/pack-mcpb.mjs`
+packs the same files — it calls the same `validateManifest` and
+`getAllFilesWithCount` that `pack` calls — with sorted entries, 644/755
+permissions and the commit time (`SOURCE_DATE_EPOCH`). `build-mcpb.sh` still
+runs the official `mcpb pack` on the same directory and fails if the two file
+lists differ. Two builds here, one under `TZ=UTC`, gave the same SHA-256.
+
+What CI's Bundle job does now, on every push:
+
+1. builds the bundle (the handshake, the marked sample data and the resource,
+   as before);
+2. builds it again and `cmp`s the two;
+3. runs `ts/tests/mcpb.test.ts` against it: the manifest through the strict
+   schema, every `${user_config.*}` declared and every option used, every env
+   var one the server reads, no unresolved placeholder in the launch command
+   for a fresh install or with sample data off, the runtime dependencies at
+   the lockfile's versions and no dev ones, and the server started from the
+   unpacked bundle *with the command the host computes*, answering
+   `tools/list` with the manifest's six tools and marking sample data.
+
+**Not validated, and not validatable from here:** that a real Claude Desktop
+installs this bundle and that it treats `"default": ""` on a `sensitive` field
+as the issue says. The reference code does; the app was not run. Nothing was
+published: no release, no tag, no npm.
