@@ -215,6 +215,28 @@ describe("the token endpoint", () => {
     await expect(post({ grant_type: "refresh_token" })).rejects.toThrow(/502/);
   });
 
+  // A 200 whose body cannot be read or is not a JSON object must be an
+  // OuraError: `refresh` only falls back to the session another process saved
+  // when it catches one (#27).
+  it.each(["html", "array", "null", "string", "timeout", "disconnect"])(
+    "wraps an unreadable success body: %s", async failure => {
+      vi.stubGlobal("fetch", async () => {
+        if (failure === "html") return new Response("<html>proxy</html>");
+        if (failure === "array") return new Response("[]");
+        if (failure === "null") return new Response("null");
+        if (failure === "string") return new Response('"ok"');
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.error(failure === "timeout"
+              ? new DOMException("timed out", "TimeoutError") : new TypeError("terminated"));
+          },
+        }));
+      });
+      const e = await post({ grant_type: "refresh_token" }).catch(x => x);
+      expect(e).toBeInstanceOf(OuraError);
+      expect(String(e.message)).not.toContain("proxy");
+    });
+
   it("exchanging a code also saves it", async () => {
     fakeToken({ access_token: "A1", refresh_token: "R1", expires_in: 3600 });
     await exchangeCode("the-code", "id", "secret", "http://localhost:9876/callback/");

@@ -26,6 +26,7 @@ anything to whoever doesn't.
 from __future__ import annotations
 
 import dataclasses
+import http.client
 import json
 import os
 import threading
@@ -35,7 +36,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .client import OuraError, Secret
+from .client import OuraError, Secret, json_object
 
 TOKEN_URL = "https://api.ouraring.com/oauth/token"
 
@@ -291,13 +292,21 @@ def _post_to(url: str, data: dict) -> dict:
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)
+            body = json.load(r)
     except urllib.error.URLError as e:
         if not isinstance(e, urllib.error.HTTPError):
             raise OuraError(f"could not reach Oura: {e.reason}") from None
         raise OuraError(
             f"Oura rejected the exchange ({e.code}){_detail_of_token_error(e)}"
         ) from None
+    # Same as the data reads (#27): a body that fails mid-read or is not JSON
+    # must be an OuraError, because `refresh` only falls back to the session
+    # another process already saved when it catches one.
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise OuraError("Oura returned invalid JSON.") from None
+    except (OSError, http.client.HTTPException):
+        raise OuraError("Could not read the response from Oura. Try again.") from None
+    return json_object(body)
 
 
 def _post(data: dict) -> dict:

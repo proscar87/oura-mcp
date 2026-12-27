@@ -397,6 +397,30 @@ export function requestedWait(retryAfter: string | null, intento: number): numbe
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * The body of a successful answer, which has to be a JSON object.
+ *
+ * Every failure here is an OuraError: a body that dies mid-read, one that is
+ * not JSON, and one that is JSON but not an object. `[]` used to come back as
+ * zero records and `null` as a TypeError that callers keeping partial results
+ * do not catch.
+ */
+export async function readJsonObject(r: Response): Promise<Record<string, unknown>> {
+  let body: unknown;
+  try {
+    body = await r.json();
+  } catch (e) {
+    // JSON parser messages can include part of the response body.
+    throw new OuraError(e instanceof SyntaxError
+      ? "Oura returned invalid JSON."
+      : "Could not read the response from Oura. Try again.");
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    throw new OuraError("Oura returned JSON that is not an object.");
+  }
+  return body as Record<string, unknown>;
+}
+
+/**
  * ONLY the 429 is retried. A 401 doesn't improve by waiting and neither does a
  * 422:
  * all retrying them achieves is taking three times as long to deliver the same
@@ -420,16 +444,7 @@ export async function request(url: string, tok: Secret,
     } catch (e) {
       throw new OuraError(`could not reach Oura: ${(e as Error).message}`);
     }
-    if (r.ok) {
-      try {
-        return (await r.json()) as Record<string, unknown>;
-      } catch (e) {
-        // JSON parser messages can include part of the response body.
-        throw new OuraError(e instanceof SyntaxError
-          ? "Oura returned invalid JSON."
-          : "Could not read the response from Oura. Try again.");
-      }
-    }
+    if (r.ok) return readJsonObject(r);
 
     if (r.status === 429 && intento < retries) {
       const pause = requestedWait(r.headers.get("Retry-After"), intento);

@@ -343,6 +343,15 @@ def _detail_of(e: urllib.error.HTTPError) -> str:
     return ": " + json.dumps(body, ensure_ascii=False)[:200]
 
 
+def json_object(body: object) -> dict:
+    """Oura's answers are JSON objects. `[]`, `null` or a bare string parse
+    fine and then break whoever reads them with a TypeError that is not an
+    OuraError, which the callers that keep partial results do not catch."""
+    if not isinstance(body, dict):
+        raise OuraError("Oura returned JSON that is not an object.")
+    return body
+
+
 def _request(url: str, token: Secret, retries: int = RETRIES_429,
              waits: list | None = None) -> dict:
     """One request to Oura, with a bounded retry for the 429 only.
@@ -368,7 +377,7 @@ def _request(url: str, token: Secret, retries: int = RETRIES_429,
     for attempt in range(retries + 1):
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-                return json.load(r)
+                body = json.load(r)
         except urllib.error.HTTPError as e:
             if e.code == 429 and attempt < retries:
                 pause = _requested_wait(e, attempt)
@@ -394,6 +403,7 @@ def _request(url: str, token: Secret, retries: int = RETRIES_429,
             raise OuraError("Oura returned invalid JSON.") from None
         except (OSError, http.client.HTTPException):
             raise OuraError("Could not read the response from Oura. Try again.") from None
+        return json_object(body)
     raise OuraError("Oura did not respond")   # unreachable; the loop always exits
 
 

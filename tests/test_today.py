@@ -140,7 +140,7 @@ def test_the_warnings_survive_the_wrapper(monkeypatch):
 
 @pytest.mark.parametrize("failure", [
     TimeoutError(), ConnectionResetError(), http.client.IncompleteRead(b""),
-    b"<html>proxy</html>", b"\xff",
+    b"<html>proxy</html>", b"\xff", b"[]", b"null",
 ])
 def test_readiness_read_failure_preserves_sleep(monkeypatch, failure):
     sleep = {"day": AYER, "score": 71}

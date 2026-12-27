@@ -11,6 +11,7 @@ own account until they authorize from the browser again.
 
 import email.message
 import urllib.error
+import http.client
 import io
 import json
 import os
@@ -362,6 +363,29 @@ def test_an_unreachable_oura_is_not_a_traceback(monkeypatch):
     with pytest.raises(OuraError) as e:
         cr._post({"grant_type": "refresh_token"})
     assert "could not reach Oura" in str(e.value)
+
+
+
+@pytest.mark.parametrize("failure", [
+    TimeoutError(), ConnectionResetError(), http.client.IncompleteRead(b""),
+    b"<html>proxy</html>", b"\xff", b"[]", b"null", b'"ok"',
+])
+def test_an_unreadable_token_answer_is_an_oura_error(monkeypatch, failure):
+    """A 200 whose body cannot be read, or is not a JSON object, must not
+    escape as a raw exception: refresh only falls back to the session another
+    process saved when the failure is an OuraError (#27)."""
+
+    class Rota(_RespuestaFalsa):
+        def read(self, *a):
+            if isinstance(failure, bytes):
+                return failure
+            raise failure
+
+    monkeypatch.setattr(cr.urllib.request, "urlopen",
+                        lambda req, timeout=None: Rota())
+    with pytest.raises(OuraError) as e:
+        cr._post({"grant_type": "refresh_token"})
+    assert "proxy" not in str(e.value)
 
 
 # ── Two tool calls at once, after the token expired ────────────────────────
