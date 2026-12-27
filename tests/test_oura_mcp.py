@@ -1299,3 +1299,17 @@ def test_noncanonical_date_rejected_before_request(monkeypatch, date, collection
     with pytest.raises(OuraError, match="YYYY-MM-DD"):
         client.fetch(collection, date, date)
     assert not calls
+
+
+@pytest.mark.parametrize("side", ["start", "end"])
+@pytest.mark.parametrize("collection", ["daily_sleep", "heartrate"])
+def test_noncanonical_date_on_one_side_rejected(monkeypatch, side, collection):
+    """Each side has its own check: a bad `start` with a good `end` (and the
+    reverse) still fails before the network. The compact dates are picked to
+    sort INSIDE the range, so the backwards-range check cannot catch them."""
+    calls = _fake_oura([[{"day": "2026-01-01"}]], monkeypatch)
+    bad = {"start": "20251231", "end": "20260103"}[side]
+    dates = {"start": "2026-01-01", "end": "2026-01-02", side: bad}
+    with pytest.raises(OuraError, match="YYYY-MM-DD"):
+        client.fetch(collection, dates["start"], dates["end"])
+    assert not calls

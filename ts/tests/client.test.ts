@@ -1093,6 +1093,19 @@ it.each(["20260101", "2026-W01-4"])("rejects noncanonical date %s before fetchin
   expect(urls).toEqual([]);
 });
 
+// Each side has its own check: a bad `start` with a good `end` (and the
+// reverse) still fails before the network. The compact dates are picked to
+// sort INSIDE the range, so the backwards-range check cannot catch them.
+it.each([["start", "20251231"], ["end", "20260103"]])("rejects a noncanonical %s alone before fetching", async (side, bad) => {
+  const urls: string[] = [];
+  fakeOura([[{ day: "2026-01-01" }]], urls);
+  const dates = { start: "2026-01-01", end: "2026-01-02", [side!]: bad };
+  for (const collection of ["daily_sleep", "heartrate"]) {
+    await expect(fetchAll(collection, dates)).rejects.toThrow(/YYYY-MM-DD/);
+  }
+  expect(urls).toEqual([]);
+});
+
 it.each(["html", "array", "null", "timeout", "disconnect"])("wraps response body failures: %s", async failure => {
   vi.stubGlobal("fetch", async () => {
     if (failure === "html") return new Response("<html>proxy</html>");
