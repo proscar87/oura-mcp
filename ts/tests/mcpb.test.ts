@@ -129,14 +129,23 @@ describe("the built .mcpb", () => {
     expect(validateManifest(join(dir, "manifest.json"))).toBe(true);
   });
 
-  it("ships the runtime dependencies the lockfile pins, and no dev ones", () => {
+  it("ships exactly the runtime packages the lockfile pins, transitive ones included", () => {
+    // EVERY package, not just the two direct dependencies: drift in a
+    // transitive one (a hoisting change, an `npm install` instead of `npm ci`)
+    // ships code CI never tested just as surely.
     const lock = JSON.parse(readFileSync(join(TS, "package-lock.json"), "utf8"));
-    const deps = Object.keys(JSON.parse(readFileSync(join(TS, "package.json"), "utf8")).dependencies);
-    for (const name of deps) {
-      const shipped = JSON.parse(readFileSync(join(dir, "server/node_modules", name, "package.json"), "utf8"));
-      expect(shipped.version, name).toBe(lock.packages[`node_modules/${name}`].version);
+    const expected: Record<string, string> = {};
+    const optional = new Set<string>();
+    for (const [key, p] of Object.entries(lock.packages as Record<string, {
+      version?: string; dev?: boolean; optional?: boolean; link?: boolean }>)) {
+      if (!key.startsWith("node_modules/") || p.dev || p.link) continue;
+      expected[key] = p.version!;
+      if (p.optional) optional.add(key);
     }
-    for (const dev of ["vitest", "typescript", "@anthropic-ai/mcpb"]) {
+    const shipped = installedPackages(join(dir, "server"));
+    for (const key of optional) if (!(key in shipped)) delete expected[key];
+    expect(shipped).toEqual(expected);
+    for (const dev of ["vitest", "typescript", "@anthropic-ai/mcpb", "fflate"]) {
       expect(existsSync(join(dir, "server/node_modules", dev)), dev).toBe(false);
     }
   });
@@ -188,6 +197,26 @@ describe("the built .mcpb", () => {
     }
   }, 60_000);
 });
+
+/** `node_modules/...` path -> version, for every package installed under `root`. */
+function installedPackages(root: string, rel = ""): Record<string, string> {
+  const out: Record<string, string> = {};
+  const nm = join(root, rel, "node_modules");
+  if (!existsSync(nm)) return out;
+  for (const entry of readdirSync(nm)) {
+    if (entry.startsWith(".")) continue;
+    const names = entry.startsWith("@")
+      ? readdirSync(join(nm, entry)).map((n) => `${entry}/${n}`) : [entry];
+    for (const name of names) {
+      const key = join(rel, "node_modules", name).split(sep).join("/");
+      const pkg = join(root, key, "package.json");
+      if (!existsSync(pkg)) continue;
+      out[key] = JSON.parse(readFileSync(pkg, "utf8")).version;
+      Object.assign(out, installedPackages(root, key));
+    }
+  }
+  return out;
+}
 
 /** Just enough JSON-RPC over stdio: one request, wait for its id. */
 function client(child: ChildProcessWithoutNullStreams) {
