@@ -141,6 +141,16 @@ describe("the built .mcpb", () => {
     }
   });
 
+  it("ships the compiled sources and nothing left over in dist", () => {
+    // A file in dist/ that no longer has a source — a module renamed or
+    // deleted since the last local build — went into the bundle as dead code.
+    const sources = new Set(readdirSync(join(TS, "src"))
+      .filter((f) => f.endsWith(".ts")).map((f) => f.replace(/\.ts$/, "")));
+    const strays = readdirSync(join(dir, "server/dist"))
+      .filter((f) => !sources.has(f.replace(/(\.d)?\.ts\.map$|\.d\.ts$|\.js\.map$|\.js$/, "")));
+    expect(strays).toEqual([]);
+  });
+
   it("starts from the bundle the way the host starts it, and answers in sample mode", async () => {
     const cfg = await launchConfig({}, dir);
     // The host runs `node` from its own runtime; this one is the test's.

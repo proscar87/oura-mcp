@@ -27,6 +27,10 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
 echo "==> compiling"
+# FROM AN EMPTY dist/. tsc only writes, never deletes: a module renamed or
+# removed since the last local build left its old .js behind, and the bundle
+# shipped it. CI starts clean so it never saw this; a local build did.
+rm -rf dist
 npx tsc
 
 echo "==> staging"
