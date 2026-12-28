@@ -88,17 +88,28 @@ node scripts/pack-mcpb.mjs "$STAGE" "$OUT"
 
 # THE OFFICIAL PACKER, as a cross-check. scripts/pack-mcpb.mjs exists only to
 # make the bytes reproducible; it must never disagree with `mcpb pack` about
-# WHICH files go in. Same staged directory, both lists, compared.
+# WHICH files go in, nor about WHAT is in them. Same staged directory; per
+# entry, the uncompressed length, the CRC-32 and the name, compared. The
+# compressed sizes and dates differ on purpose and are left out.
 CHECK="$(mktemp -d)"
 trap 'rm -rf "$STAGE" "$CHECK"' EXIT
 ./node_modules/.bin/mcpb pack "$STAGE" "$CHECK/official.mcpb" >"$CHECK/pack.log" 2>&1 \
   || { echo "mcpb pack rejected the staged bundle:" >&2; cat "$CHECK/pack.log" >&2; exit 1; }
-if ! diff <(unzip -Z1 "$CHECK/official.mcpb" | sort) <(unzip -Z1 "$OUT" | sort) >"$CHECK/diff"; then
-  echo "the reproducible packer and mcpb pack disagree on the file list:" >&2
+entries() {
+  # `unzip -v` rows: Length Method Size Cmpr Date Time CRC-32 Name.
+  unzip -v "$1" | awk 'NF >= 8 && $1 ~ /^[0-9]+$/ && length($7) == 8 {
+    name = $8; for (i = 9; i <= NF; i++) name = name " " $i
+    print $1, $7, name }' | sort -k3
+}
+entries "$CHECK/official.mcpb" >"$CHECK/official.txt"
+entries "$OUT" >"$CHECK/ours.txt"
+if [ ! -s "$CHECK/ours.txt" ] || ! diff "$CHECK/official.txt" "$CHECK/ours.txt" >"$CHECK/diff"; then
+  echo "the reproducible packer and mcpb pack disagree on the files or their contents" >&2
+  echo "(length, CRC-32, name; < mcpb pack, > ours):" >&2
   cat "$CHECK/diff" >&2
   exit 1
 fi
-echo "same file list as mcpb pack ($(unzip -Z1 "$OUT" | wc -l | tr -d ' ') files)"
+echo "same files and contents as mcpb pack ($(wc -l <"$CHECK/ours.txt" | tr -d ' ') files)"
 
 echo
 echo "==> verifying the packed bundle actually starts"
