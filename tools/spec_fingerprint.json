@@ -1,5 +1,5 @@
 {
- "version": "openapi-1.42.json",
+ "version": "openapi-1.44.json",
  "paths": {
   "DELETE /v2/webhook/subscription/{id}": [
    "id"
@@ -498,6 +498,12 @@
     "training_volume"
    ]
   },
+  "PublicCardiovascularAgeVersion": {
+   "enum": [
+    "v1",
+    "v2"
+   ]
+  },
   "PublicDailyActivity": {
    "properties": [
     "active_calories",
@@ -533,7 +539,8 @@
     "day",
     "id",
     "pulse_wave_velocity",
-    "vascular_age"
+    "vascular_age",
+    "version"
    ]
   },
   "PublicDailyReadiness": {

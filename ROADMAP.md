@@ -2652,6 +2652,14 @@ webhook data-type enum already lists `meal`, with no `/v2/usercollection/meal`
 route yet. The fingerprint will flag the route the week it appears.
 *(Spec 1.42, seen 19 October: `meal` left the enum again, still with no route.
 Nothing here used it. The fingerprint now records 1.42.)*
+*(Spec 1.44, seen 21 December: `daily_cardiovascular_age` records gain a
+`version` field, `v1` or `v2`. The server returns records as Oura sends them,
+so the field reaches the client with no code change. Nothing here reads
+`version` itself, but `oura_compare` and `oura_relate` do read the values whose
+meaning it qualifies (`daily_cardiovascular_age` is in `DAILY`), and they do not
+split by it: if `v2` changes how the age is estimated, a window that spans the
+switch is treated as one series. Not measured; the spec does not say what
+changed. The fingerprint now records 1.44.)*
 
 Still not covered: the token endpoint's actual response format. That needs a
 real grant, which CI will never have — the `extapi:` prefix was only ever in a
