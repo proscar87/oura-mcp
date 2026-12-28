@@ -16,7 +16,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-import { OuraError, Secret } from "./client.js";
+import { OuraError, Secret, readJsonObject } from "./client.js";
 
 export const TOKEN_URL = "https://api.ouraring.com/oauth/token";
 
@@ -220,7 +220,9 @@ async function postTo(url: string,
   } catch (e) {
     throw new OuraError(`could not reach Oura: ${(e as Error).message}`);
   }
-  if (r.ok) return (await r.json()) as Record<string, unknown>;
+  // Same as the data reads (#27): `refresh` only falls back to the session
+  // another process already saved when the failure is an OuraError.
+  if (r.ok) return readJsonObject(r);
 
   // Oura answers `{"error": …, "error_description": …}`. The description is
   // the actionable part — "Invalid client_id." — and burying it inside raw

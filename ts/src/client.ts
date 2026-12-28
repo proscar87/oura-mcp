@@ -264,7 +264,7 @@ export function widenEnd(value: string): string {
 
 export function shiftDays(fecha: string, dias: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha);
-  if (!m) return fecha;
+  if (!m) throw new OuraError("Expected a date in YYYY-MM-DD format.");
   const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!));
 
   // `Date.UTC` ROLLS OVER instead of failing, and that turned a typo into a
@@ -397,6 +397,30 @@ export function requestedWait(retryAfter: string | null, intento: number): numbe
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * The body of a successful answer, which has to be a JSON object.
+ *
+ * Every failure here is an OuraError: a body that dies mid-read, one that is
+ * not JSON, and one that is JSON but not an object. `[]` used to come back as
+ * zero records and `null` as a TypeError that callers keeping partial results
+ * do not catch.
+ */
+export async function readJsonObject(r: Response): Promise<Record<string, unknown>> {
+  let body: unknown;
+  try {
+    body = await r.json();
+  } catch (e) {
+    // JSON parser messages can include part of the response body.
+    throw new OuraError(e instanceof SyntaxError
+      ? "Oura returned invalid JSON."
+      : "Could not read the response from Oura. Try again.");
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    throw new OuraError("Oura returned JSON that is not an object.");
+  }
+  return body as Record<string, unknown>;
+}
+
+/**
  * ONLY the 429 is retried. A 401 doesn't improve by waiting and neither does a
  * 422:
  * all retrying them achieves is taking three times as long to deliver the same
@@ -420,7 +444,7 @@ export async function request(url: string, tok: Secret,
     } catch (e) {
       throw new OuraError(`could not reach Oura: ${(e as Error).message}`);
     }
-    if (r.ok) return (await r.json()) as Record<string, unknown>;
+    if (r.ok) return readJsonObject(r);
 
     if (r.status === 429 && intento < retries) {
       const pause = requestedWait(r.headers.get("Retry-After"), intento);
@@ -756,6 +780,8 @@ export async function fetchAll(collection: string, o: Options = {}): Promise<Row
       // no duration — Oura returned nothing, and the empty-reason blamed Oura
       // for a window this client had emptied itself. A date means the whole
       // day, which is what anyone typing one means.
+      shiftDays(start, 0);
+      shiftDays(end, 0);
       params.set("start_datetime", widenStart(start));
       params.set("end_datetime", widenEnd(end));
     }
@@ -871,9 +897,9 @@ export async function fetchAll(collection: string, o: Options = {}): Promise<Row
       // A day is usable with the parameters that already exist.
       cursor = (data.length ? dayOf(data[data.length - 1]) : undefined) ?? undefined;
       truncated = cursor
-        ? `stopped at ${pageLimit} pages and Oura was offering more. The ` +
-          `data reaches through ${cursor}; ask again with \`start\` set to ` +
-          `the following day.`
+        ? `stopped at ${pageLimit} pages and Oura was offering more. ` +
+          `${cursor} may be incomplete. Ask again with \`start\` set to ` +
+          `${cursor} and replace that day's records.`
         : `stopped at ${pageLimit} pages and Oura was offering more; ` +
           `narrow the range and ask again.`;
       break;

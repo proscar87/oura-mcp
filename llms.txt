@@ -50,8 +50,9 @@ Parameter names match Oura's own API: `collection`, `day`, `start`, `end`,
 ## Warning keys in the response
 
 - `truncated` + `continue_from` — data is missing; `continue_from` is the last
-  day reached, so you ask again with `start` set to the day after. There is no
-  cursor parameter on purpose: a cursor makes pagination the model's job.
+  day reached and may be incomplete. Ask again with `start` set to
+  `continue_from` and replace that day's records with the new results.
+  The server handles pagination internally.
 - `pagination_cycle` — Oura repeated a token; what's there may be incomplete.
 - `ignored_fields` — you asked for fields Oura didn't apply.
 - `discarded_out_of_range` — records from the ±2-day safety margin that were
