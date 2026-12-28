@@ -110,6 +110,22 @@ jobs:
         working-directory: ts
       - run: ./build-mcpb.sh
         working-directory: ts
+      # REPRODUCIBLE, checked rather than claimed: a second build of the same
+      # commit, into another path, must come out byte for byte identical. If it
+      # does not, nobody can tell whether a release's bundle is this source.
+      - name: Same commit, same bytes
+        working-directory: ts
+        run: |
+          ./build-mcpb.sh "$RUNNER_TEMP/again.mcpb" > /dev/null
+          sha256sum ../oura-mcp.mcpb "$RUNNER_TEMP/again.mcpb"
+          cmp ../oura-mcp.mcpb "$RUNNER_TEMP/again.mcpb"
+      # The bundle as the host sees it: the manifest against the strict schema,
+      # the launch command computed by the same @anthropic-ai/mcpb code Claude
+      # Desktop uses, and the server started from the unpacked bundle with that
+      # command. REQUIRED so a missing bundle fails here instead of skipping.
+      - name: Started from the bundle, the way the host starts it
+        working-directory: ts
+        run: OURA_MCPB="$PWD/../oura-mcp.mcpb" OURA_MCPB_REQUIRED=1 npx vitest run tests/mcpb.test.ts
 
   docker:
     name: Docker
